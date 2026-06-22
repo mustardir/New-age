@@ -1,0 +1,163 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String?   // Hashed, for credential login
+  name          String?
+  image         String?
+  emailVerified DateTime?
+  role          String    @default("USER") // USER, ADMIN
+  
+  // KYC Fields
+  ssn           String?   // Encrypted
+  dateOfBirth   DateTime?
+  address       String?
+  city          String?
+  state         String?
+  zip           String?
+  kycStatus     String    @default("PENDING") // PENDING, VERIFIED, REJECTED
+  
+  accounts      Account[]
+  sessions      Session[]
+  bankAccounts  BankAccount[]
+  cryptoWallets CryptoWallet[]
+  investments   Investment[]
+  trades        Trade[]
+  botConfigs    BotConfig[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model BankAccount {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  accountType String   // CHECKING, SAVINGS, CREDIT
+  accountNumber String @unique // Masked: ****1234
+  balance     Decimal? // SQLite doesn't support Decimal, but Prisma handles it. For SQLite dev, Float is sometimes used.
+  currency    String   @default("USD")
+  isActive    Boolean  @default(true)
+  transactions Transaction[]
+  createdAt   DateTime @default(now())
+}
+
+model Transaction {
+  id          String   @id @default(cuid())
+  accountId   String
+  account     BankAccount @relation(fields: [accountId], references: [id])
+  type        String   // DEPOSIT, WITHDRAWAL, TRANSFER, CRYPTO_BUY, CRYPTO_SELL
+  amount      Decimal
+  description String?
+  status      String   @default("PENDING") // PENDING, COMPLETED, FAILED
+  metadata    String?  // Store crypto tx hash, etc. (SQLite JSON uses string)
+  createdAt   DateTime @default(now())
+}
+
+model CryptoWallet {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  address     String   @unique
+  chain       String   // ETHEREUM, POLYGON, ARBITRUM, BASE
+  balance     Decimal  @default(0)
+  isConnected Boolean  @default(false)
+  trades      Trade[]
+  createdAt   DateTime @default(now())
+}
+
+model Trade {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  walletId    String?
+  wallet      CryptoWallet? @relation(fields: [walletId], references: [id])
+  pair        String   // ETH/USDC, BTC/USDC, etc.
+  side        String   // BUY, SELL
+  amount      Decimal
+  price       Decimal
+  status      String   @default("OPEN") // OPEN, CLOSED, CANCELLED
+  pnl         Decimal?
+  createdAt   DateTime @default(now())
+  closedAt    DateTime?
+}
+
+model InvestmentPackage {
+  id          String   @id @default(cuid())
+  name        String   // "Conservative", "Balanced", "Aggressive Crypto"
+  description String
+  minAmount   Decimal
+  apy         Decimal  
+  riskLevel   String   // LOW, MEDIUM, HIGH
+  allocation  String   // JSON string: { "BTC": 40, "ETH": 30, "USDC": 30 }
+  isActive    Boolean  @default(true)
+  investments Investment[]
+  createdAt   DateTime @default(now())
+}
+
+model Investment {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  packageId   String
+  package     InvestmentPackage @relation(fields: [packageId], references: [id])
+  amount      Decimal
+  status      String   @default("ACTIVE") // ACTIVE, WITHDRAWN
+  returns     Decimal  @default(0)
+  startedAt   DateTime @default(now())
+  withdrawnAt DateTime?
+}
+
+model BotConfig {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  name        String
+  strategy    String   // DCA, GRID, ARBITRAGE, TREND_FOLLOWING
+  pair        String   // ETH/USDC
+  isActive    Boolean  @default(false)
+  config      String   // Strategy-specific parameters (JSON string)
+  lastRunAt   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// NextAuth required models
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires      DateTime
+  @@unique([identifier, token])
+}
